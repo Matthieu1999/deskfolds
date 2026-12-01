@@ -33,6 +33,8 @@ const DESKTOP_MENU_KEY: &str = "Software\\Classes\\DesktopBackground\\Shell\\des
 pub const DESKTOP_MENU_TEXT: &str = "New deskfolds folder";
 /// The argument the desktop menu entry starts deskfolds with.
 pub const NEW_FOLDER_ARG: &str = "--new-folder";
+/// The installer starts deskfolds with it to close the one running.
+pub const QUIT_ARG: &str = "--quit";
 /// Followed by a folder: deskfolds uses it as APPDATA (a test copy's entries).
 pub const APPDATA_ARG: &str = "--appdata";
 

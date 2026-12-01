@@ -26,7 +26,7 @@ use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastE
 use windows_sys::Win32::Graphics::Gdi::{InvalidateRect, UpdateWindow};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Ole::OleInitialize;
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, IsWindowEnabled};
 use windows_sys::Win32::UI::Shell::{
@@ -38,7 +38,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use panel::{LOCKED, WM_APP_ARRANGE, WM_APP_PUSH, WM_APP_SHOW_MENU};
 use store::{Change, Store, WM_APP_CONFLICT, WM_APP_REFRESH};
 use ui::{Ask, MenuEntry};
-use util::{error_box, launch, wide};
+use util::{error_box, wide};
 
 const MAIN_CLASS: &str = "deskfolds.main";
 const WM_APP_TRAY: u32 = WM_APP + 1;
@@ -65,8 +65,6 @@ const NEW_BASE: usize = 0x800;
 pub const WM_APP_NEW_FOLDER_AT: u32 = WM_APP + 5;
 /// Posted to the main window: type the name of folder `wparam` in place.
 pub const WM_APP_RENAME: u32 = WM_APP + 6;
-/// Posted to the main window: quit, then start deskfolds.exe again.
-const WM_APP_RESTART: u32 = WM_APP + 8;
 /// NIN_BALLOONUSERCLICK, from the tray icon.
 const BALLOON_CLICK: u32 = WM_USER + 5;
 
@@ -95,8 +93,6 @@ thread_local! {
     static STACKS: RefCell<Vec<(HWND, HWND)>> = const { RefCell::new(Vec::new()) };
     /// The notification on screen.
     static BALLOON: Cell<Balloon> = const { Cell::new(Balloon::Plain) };
-    /// An update replaced deskfolds.exe: start it once this one has quit.
-    static RESTART: Cell<bool> = const { Cell::new(false) };
     /// Folders put on a new line by `make_room`, by the first folder of their
     /// row: (folder, where it was put). Kept while they stay there.
     static WRAPS: RefCell<Vec<Wrapped>> = const { RefCell::new(Vec::new()) };
@@ -601,12 +597,6 @@ fn open_settings(panel: Option<u32>) {
     settings::open(panel, false);
 }
 
-/// Quits, then starts deskfolds.exe again: the version an update just put
-/// there. Posted, so the settings window asking is not destroyed under it.
-pub fn restart() {
-    unsafe { PostMessageW(MAIN.get(), WM_APP_RESTART, 0, 0) };
-}
-
 fn quit(main: HWND) {
     // A dialog of the settings window is open: its code still uses the window
     // once the dialog returns, so quitting now would pull it away. Show it instead.
@@ -869,8 +859,8 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                 check_config_file();
                 0
             }
-            WM_APP_RESTART => {
-                RESTART.set(true);
+            // From `--quit` (the installer): as Quit in the menu.
+            WM_CLOSE => {
                 quit(hwnd);
                 0
             }
@@ -951,10 +941,30 @@ fn send_new_folder(at: POINT) {
     }
 }
 
+/// `--quit`: the installer closes the deskfolds that is running before it
+/// replaces it, and waits until it has exited. WM_CLOSE, which versions
+/// before 1.0.0 also quit on.
+fn quit_running() {
+    let (class, title) = (wide(MAIN_CLASS), wide(&instance_name()));
+    unsafe {
+        let running = FindWindowW(class.as_ptr(), title.as_ptr());
+        if running.is_null() {
+            return;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(running, &mut pid);
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        PostMessageW(running, WM_CLOSE, 0, 0);
+        if !process.is_null() {
+            // Not for ever: a question on screen (a file edited by hand) keeps it open.
+            WaitForSingleObject(process, 10_000);
+            CloseHandle(process);
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // Taken now: an update renames this file before the restart that needs its path.
-    let exe = std::env::current_exe();
     // A copy with its own APPDATA (a test copy), started by what it added to
     // Windows: it gives its folder, so it starts as itself.
     if let Some(i) = args.iter().position(|a| a == integration::APPDATA_ARG)
@@ -965,6 +975,7 @@ fn main() {
         unsafe { std::env::set_var("APPDATA", dir) };
     }
     let new_folder_asked = args.iter().any(|a| a == integration::NEW_FOLDER_ARG);
+    let quit_asked = args.iter().any(|a| a == integration::QUIT_ARG);
     unsafe {
         // Also set by the manifest; kept for builds without it.
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -973,14 +984,19 @@ fn main() {
         GetCursorPos(&mut cursor);
 
         let mutex_name = wide(&instance_name());
-        let mutex = CreateMutexW(null(), 0, mutex_name.as_ptr());
+        let _mutex = CreateMutexW(null(), 0, mutex_name.as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
             if new_folder_asked {
                 send_new_folder(cursor);
             }
+            if quit_asked {
+                quit_running();
+            }
             return;
         }
-        update::remove_old();
+        if quit_asked {
+            return;
+        }
         // OLE, not just COM: drag and drop needs it.
         OleInitialize(null());
         ui::enable_dark_mode();
@@ -1048,13 +1064,6 @@ fn main() {
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
-        }
-        if RESTART.get()
-            && let Ok(exe) = exe
-        {
-            // Everything is saved and closed: let the new one take the single-instance lock.
-            CloseHandle(mutex);
-            launch(&exe.to_string_lossy(), &integration::launch_args());
         }
     }
 }

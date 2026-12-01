@@ -130,7 +130,7 @@ pub const TOPICS: &[Topic] = &[
             ),
             ("A mistake?", "About & advanced > Previous versions > Restore…"),
             ("A new version?", "About & advanced > Check for updates, then Update. deskfolds never checks on its own."),
-            ("Find deskfolds", "In the Start menu and Windows search, if you chose so in Windows integration."),
+            ("Find deskfolds", "In the Start menu and Windows search, unless you removed it in Windows integration."),
             ("Start with Windows", "Tray menu > Start with Windows, or Settings > Windows integration."),
             ("Quit", "Tray menu > Quit."),
         ],

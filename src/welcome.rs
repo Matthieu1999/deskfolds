@@ -1,8 +1,8 @@
 //! The welcome window, shown once, the first time deskfolds starts (there was
-//! no config yet). deskfolds has no installer, so this is where it offers what
-//! it can add to Windows: the Start menu shortcut (checked), Start with
-//! Windows and the desktop menu entry (not checked). Nothing is added unless
-//! the user clicks Start; the same choices are in Settings > Windows integration.
+//! no config yet). It offers what deskfolds can add to Windows: the Start menu
+//! shortcut (checked), Start with Windows and the desktop menu entry, each
+//! checked when the installer already added it. Nothing changes unless the
+//! user clicks Start; the same choices are in Settings > Windows integration.
 
 use std::cell::Cell;
 use std::ptr::{null, null_mut};
@@ -103,7 +103,7 @@ pub fn show() {
         add("STATIC", "Welcome to deskfolds", SS_NOPREFIX, (20, 16, 460, 26), -1, strong);
         add(
             "STATIC",
-            "deskfolds needs no installation. Choose what it may add to Windows, for you only. You can change it later in Settings > Windows integration.",
+            "Choose what deskfolds may add to Windows, for you only. You can change it later in Settings > Windows integration.",
             SS_NOPREFIX,
             (20, 48, 460, 36),
             DIM_TEXT,
@@ -111,8 +111,8 @@ pub fn show() {
         );
         let checks = [
             (START_MENU, "Show deskfolds in the Start menu and in Windows search", true),
-            (AUTOSTART, "Start deskfolds with Windows", false),
-            (DESKTOP_MENU, "Add \"New deskfolds folder\" to the desktop's right-click menu", false),
+            (AUTOSTART, "Start deskfolds with Windows", crate::util::autostart_enabled()),
+            (DESKTOP_MENU, "Add \"New deskfolds folder\" to the desktop's right-click menu", crate::integration::desktop_menu_enabled()),
         ];
         for (k, (id, text, on)) in checks.iter().enumerate() {
             let y = 96 + k as i32 * 30;
@@ -143,17 +143,12 @@ fn checked(hwnd: HWND, id: i32) -> bool {
 /// Start: adds what is checked, and closes.
 fn apply(hwnd: HWND) {
     let mut errors = Vec::new();
-    if checked(hwnd, START_MENU)
-        && let Err(e) = crate::integration::set_start_menu(true)
-    {
+    // Both ways: unchecking removes what the installer added.
+    if let Err(e) = crate::integration::set_start_menu(checked(hwnd, START_MENU)) {
         errors.push(e);
     }
-    if checked(hwnd, AUTOSTART) {
-        crate::util::set_autostart(true);
-    }
-    if checked(hwnd, DESKTOP_MENU)
-        && let Err(e) = crate::integration::set_desktop_menu(true)
-    {
+    crate::util::set_autostart(checked(hwnd, AUTOSTART));
+    if let Err(e) = crate::integration::set_desktop_menu(checked(hwnd, DESKTOP_MENU)) {
         errors.push(e);
     }
     unsafe { DestroyWindow(hwnd) };

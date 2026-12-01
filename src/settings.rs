@@ -47,7 +47,7 @@ const CLASS: &str = "deskfolds.settings";
 /// Posted to itself: refresh the controls from the store, once, later.
 const WM_APP_SYNC: u32 = WM_APP + 20;
 /// Posted by the update's thread: LPARAM is a boxed `Result<Option<update::Check>, String>`,
-/// None once a new version is installed.
+/// None once the installer has started.
 const WM_APP_UPDATE: u32 = WM_APP + 21;
 const CLIENT_W: i32 = 880;
 const CLIENT_H: i32 = 620;
@@ -350,7 +350,8 @@ struct Win {
     /// Where new desktop shortcuts may go, as in the list of the Windows
     /// integration page: "" (they stay on the desktop), then folder names.
     shortcut_targets: Vec<String>,
-    /// What the update's thread is doing, shown after the version.
+    /// What the update's thread is doing, or that the installer has started,
+    /// shown after the version. The button waits meanwhile.
     busy: Option<String>,
     /// What the last update check found, or why it failed.
     update: Option<Result<update::Check, String>>,
@@ -2323,10 +2324,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             WM_APP_UPDATE => {
                 w.busy = None;
                 match *Box::from_raw(lparam as *mut Result<Option<update::Check>, String>) {
-                    Ok(None) => {
-                        w.busy = Some("restarting…".into());
-                        crate::restart();
-                    }
+                    Ok(None) => w.busy = Some("the installer has started: follow its steps".into()),
                     Ok(Some(check)) => w.update = Some(Ok(check)),
                     Err(e) => {
                         w.update = Some(Err(e.clone()));

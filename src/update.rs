@@ -1,8 +1,8 @@
-//! Updating deskfolds from its GitHub releases. Nothing here runs on its own:
-//! only the button in Settings > About & advanced calls it. deskfolds is one
-//! file, so updating replaces that file and starts it again.
+//! Updating deskfolds from its GitHub releases, as ShojiScreens and Corelume
+//! do: nothing here runs on its own, only the button in Settings > About &
+//! advanced calls it. Updating runs the release's installer, which closes
+//! deskfolds, replaces it and starts it again.
 
-use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Networking::WinHttp::{
@@ -12,6 +12,8 @@ use windows_sys::Win32::Networking::WinHttp::{
     WinHttpSetOption,
 };
 use windows_sys::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::util::wide;
 
@@ -38,58 +40,23 @@ pub fn check() -> Result<Check, String> {
     }
 }
 
-/// Downloads deskfolds.exe of this release, checks it against the SHA-256
-/// published with it, and puts it in place of the running file. Windows lets
-/// a running program be renamed, not replaced: the running file becomes
-/// deskfolds.exe.old, removed at the next start. Same place and name, so
-/// what deskfolds added to Windows keeps opening it.
+/// Downloads the installer of this release, checks it against the SHA-256
+/// published with it, saves it in the temporary folder and starts it, with
+/// its usual steps. It closes deskfolds itself before updating it.
 pub fn install(version: &str) -> Result<(), String> {
-    let url = format!("{REPO}/releases/download/v{version}/deskfolds.exe");
+    let name = format!("deskfolds-Setup-{version}.exe");
+    let url = format!("{REPO}/releases/download/v{version}/{name}");
     let expected = published_sha256(&download(&format!("{url}.sha256"))?)?;
-    let exe = download(&url)?;
-    if sha256(&exe)? != expected {
-        return Err("the download does not match its SHA-256 on GitHub".into());
+    let setup = download(&url)?;
+    if sha256(&setup)? != expected {
+        return Err("the installer does not match its SHA-256 on GitHub".into());
     }
-    let current = std::env::current_exe().map_err(|e| format!("cannot find deskfolds.exe: {e}"))?;
-    let (new, old) = (with_suffix(&current, ".new"), with_suffix(&current, ".old"));
-    let folder = current.parent().unwrap_or(&current).display().to_string();
-    if let Err(e) = std::fs::write(&new, &exe) {
-        let _ = std::fs::remove_file(&new);
-        return Err(format!("cannot write in {folder}: {e}"));
-    }
-    if let Err(e) = std::fs::rename(&current, &old) {
-        let _ = std::fs::remove_file(&new);
-        return Err(format!("cannot rename deskfolds.exe in {folder}: {e}"));
-    }
-    if let Err(e) = std::fs::rename(&new, &current) {
-        let _ = std::fs::rename(&old, &current);
-        let _ = std::fs::remove_file(&new);
-        return Err(format!("cannot put the new deskfolds.exe in {folder}: {e}"));
-    }
-    Ok(())
-}
-
-/// Removes the deskfolds.exe.old an update left. The version that just quit
-/// may still be closing, so it tries again for a few seconds, on its own thread.
-pub fn remove_old() {
-    let Ok(old) = std::env::current_exe().map(|exe| with_suffix(&exe, ".old")) else { return };
-    if !old.exists() {
-        return;
-    }
-    std::thread::spawn(move || {
-        for _ in 0..20 {
-            if std::fs::remove_file(&old).is_ok() || !old.exists() {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(500));
-        }
-    });
-}
-
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
-    let mut name = path.as_os_str().to_owned();
-    name.push(suffix);
-    name.into()
+    let path = std::env::temp_dir().join(name);
+    std::fs::write(&path, setup).map_err(|e| format!("cannot save the installer: {e}"))?;
+    let (verb, file) = (wide("open"), wide(&path.to_string_lossy()));
+    let result = unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+    // ShellExecute reports success with a value above 32.
+    if result as isize > 32 { Ok(()) } else { Err("cannot start the installer".into()) }
 }
 
 fn download(path: &str) -> Result<Vec<u8>, String> {
@@ -127,17 +94,33 @@ fn newer(a: &str, b: &str) -> bool {
     parts(a) > parts(b)
 }
 
+/// Debug builds only: DESKFOLDS_UPDATE_SERVER (`127.0.0.1:8765`) replaces
+/// https://github.com with that plain-http server, to test updates locally.
+/// Never in a release, where any program could set it.
+fn server() -> (String, u16, bool) {
+    if cfg!(debug_assertions)
+        && let Ok(server) = std::env::var("DESKFOLDS_UPDATE_SERVER")
+        && let Some((host, port)) = server.rsplit_once(':')
+        && let Ok(port) = port.parse()
+    {
+        return (host.into(), port, false);
+    }
+    ("github.com".into(), 443, true)
+}
+
 /// A request to github.com through WinHTTP, which uses the system proxy and,
 /// when `follow`, follows redirects (never from https to http), as downloads
 /// need. Returns the status code, the Location header ("" if none) and the body.
 fn request(verb: &str, path: &str, follow: bool) -> Result<(u32, String, Vec<u8>), String> {
     let fail = |step: &str| format!("network error ({step}): {}", std::io::Error::last_os_error());
     let agent = wide(&format!("deskfolds/{}", env!("CARGO_PKG_VERSION")));
-    let (host, path, verb) = (wide("github.com"), wide(path), wide(verb));
+    let (host, port, secure) = server();
+    let (host, path, verb) = (wide(&host), wide(path), wide(verb));
+    let flags = if secure { WINHTTP_FLAG_SECURE } else { 0 };
     unsafe {
         let session = Handle(WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0));
-        let connect = Handle(WinHttpConnect(session.0, host.as_ptr(), 443, 0));
-        let request = Handle(WinHttpOpenRequest(connect.0, verb.as_ptr(), path.as_ptr(), null(), null(), null(), WINHTTP_FLAG_SECURE));
+        let connect = Handle(WinHttpConnect(session.0, host.as_ptr(), port, 0));
+        let request = Handle(WinHttpOpenRequest(connect.0, verb.as_ptr(), path.as_ptr(), null(), null(), null(), flags));
         if session.0.is_null() || connect.0.is_null() || request.0.is_null() {
             return Err(fail("open"));
         }
@@ -232,14 +215,14 @@ mod tests {
 
     #[test]
     #[ignore = "asks GitHub: cargo test -- --ignored"]
-    fn the_latest_release_matches_its_sha256() {
+    fn the_latest_installer_matches_its_sha256() {
         let (status, location, _) = request("HEAD", &format!("{REPO}/releases/latest"), false).unwrap();
         assert_eq!(status, 302);
         let (_, tag) = location.rsplit_once("/releases/tag/").expect("a release");
-        let url = format!("{REPO}/releases/download/{tag}/deskfolds.exe");
+        let url = format!("{REPO}/releases/download/{tag}/deskfolds-Setup-{}.exe", tag.trim_start_matches('v'));
         let expected = published_sha256(&download(&format!("{url}.sha256")).unwrap()).unwrap();
-        let exe = download(&url).unwrap();
-        assert_eq!(sha256(&exe).unwrap(), expected);
-        println!("{tag}: {} bytes, sha256 {expected}", exe.len());
+        let setup = download(&url).unwrap();
+        assert_eq!(sha256(&setup).unwrap(), expected);
+        println!("{tag}: {} bytes, sha256 {expected}", setup.len());
     }
 }
