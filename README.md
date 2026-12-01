@@ -9,7 +9,7 @@ Panels are locked in place: they don't move unless you unlock them, all of
 them or one by one.
 
 - **Native and light**: one small program, with no framework or runtime to
-  install: [download](#option-a-download-it) one file and run it. About 950 KB
+  install: [download](#option-a-download-it) one file and run it. About 1 MB
   on disk, under 10 MB of memory, and no CPU use while idle (it only wakes up
   when you use it). See [Size and memory](#size-and-memory).
 - **Locked in place**: panels don't move while locked, and other programs
@@ -194,15 +194,24 @@ No administrator rights and no signature are needed. If you move
 
 ### Update
 
-Settings > **About & advanced** shows the version you have. **Check for
-updates** asks GitHub whether a newer one is out; if so, **Open release page**
-opens it, with what changed and the download. deskfolds never checks on its
-own, and does not install the new version itself: replace the file as below.
-The [releases page](https://github.com/Matthieu1999/deskfolds/releases) lists
-every version. Your folders, shortcuts and settings are kept when you update:
-they are in `%APPDATA%\deskfolds`, not in the program.
+Settings > **About & advanced** > **Check for updates** asks GitHub whether a
+newer version is out. If one is, the button becomes **Update to** that
+version: deskfolds downloads the new `deskfolds.exe` from its release, checks
+it against the SHA-256 published with it, puts it in place of its own file
+and starts again. Same place and same name, so **Start with Windows**, the
+Start menu and the desktop menu keep working. deskfolds never checks on its
+own.
 
-#### If you downloaded it (option A)
+Your folders, shortcuts and settings are kept when you update: they are in
+`%APPDATA%\deskfolds`, not in the program. The
+[releases page](https://github.com/Matthieu1999/deskfolds/releases) lists
+every version and what changed.
+
+If deskfolds cannot write in its folder (`Program Files`, for example), the
+update says so and changes nothing: update by hand as below. deskfolds 0.6.1
+and earlier have no update button: update them by hand once.
+
+#### By hand, if you downloaded it (option A)
 
 1. Quit deskfolds: tray menu > **Quit**. Windows does not let you replace a
    program that is running.
@@ -216,6 +225,9 @@ they are in `%APPDATA%\deskfolds`, not in the program.
    **Run anyway**, since it is a new file.
 
 #### If you built it (option B)
+
+**Update to** replaces the `deskfolds.exe` you built with the one from the
+release. To keep building it yourself:
 
 1. Quit deskfolds: tray menu > **Quit**. Windows does not let the build
    replace a program that is running.
@@ -536,7 +548,7 @@ shortcuts.
 | Unlocked, with the arrangement's frame | 5.0 MB | 33 MB |
 | After closing the settings window | 5.0 MB | 33 MB |
 
-`deskfolds.exe` is about 950 KB, with the C runtime inside it. At rest it uses no CPU (0 ms over 10
+`deskfolds.exe` is about 1 MB, with the C runtime inside it. At rest it uses no CPU (0 ms over 10
 seconds, also with new desktop shortcuts put away, whose thread sleeps until
 Windows tells it a file appeared): it only runs when you move the mouse over a
 folder, open the menu or the settings window, or when Windows tells it
