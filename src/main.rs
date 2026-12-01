@@ -13,6 +13,7 @@ mod shellmenu;
 mod slider;
 mod store;
 mod ui;
+mod update;
 mod util;
 mod watch;
 mod welcome;
@@ -21,11 +22,11 @@ use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{InvalidateRect, UpdateWindow};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Ole::OleInitialize;
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, IsWindowEnabled};
 use windows_sys::Win32::UI::Shell::{
@@ -858,6 +859,11 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                 check_config_file();
                 0
             }
+            // From `--quit` (the installer): as Quit in the menu.
+            WM_CLOSE => {
+                quit(hwnd);
+                0
+            }
             WM_APP_PUSH => {
                 update_pushes();
                 0
@@ -935,6 +941,28 @@ fn send_new_folder(at: POINT) {
     }
 }
 
+/// `--quit`: the installer closes the deskfolds that is running before it
+/// replaces it, and waits until it has exited. WM_CLOSE, which versions
+/// before 1.0.0 also quit on.
+fn quit_running() {
+    let (class, title) = (wide(MAIN_CLASS), wide(&instance_name()));
+    unsafe {
+        let running = FindWindowW(class.as_ptr(), title.as_ptr());
+        if running.is_null() {
+            return;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(running, &mut pid);
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        PostMessageW(running, WM_CLOSE, 0, 0);
+        if !process.is_null() {
+            // Not for ever: a question on screen (a file edited by hand) keeps it open.
+            WaitForSingleObject(process, 10_000);
+            CloseHandle(process);
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // A copy with its own APPDATA (a test copy), started by what it added to
@@ -947,6 +975,7 @@ fn main() {
         unsafe { std::env::set_var("APPDATA", dir) };
     }
     let new_folder_asked = args.iter().any(|a| a == integration::NEW_FOLDER_ARG);
+    let quit_asked = args.iter().any(|a| a == integration::QUIT_ARG);
     unsafe {
         // Also set by the manifest; kept for builds without it.
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -960,6 +989,12 @@ fn main() {
             if new_folder_asked {
                 send_new_folder(cursor);
             }
+            if quit_asked {
+                quit_running();
+            }
+            return;
+        }
+        if quit_asked {
             return;
         }
         // OLE, not just COM: drag and drop needs it.

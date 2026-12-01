@@ -1,8 +1,9 @@
-# Builds deskfolds.exe on GitHub's own Windows machines.
-# - On a pull request: tests, builds and checks it, and keeps the exe for 7
-#   days as an artifact of the run (nothing is published).
-# - On a version tag such as v0.4.0: the same, then publishes a release with
-#   deskfolds.exe and its SHA-256.
+# Builds deskfolds.exe and its installer on GitHub's own Windows machines.
+# - On a pull request: tests, builds and checks them, and keeps the installer
+#   for 7 days as an artifact of the run (nothing is published).
+# - On a version tag such as v1.0.0: the same, then publishes a release with
+#   deskfolds-Setup-<version>.exe and its SHA-256, which the update in
+#   deskfolds downloads.
 name: Build and release
 
 on:
@@ -89,16 +90,29 @@ jobs:
           }
           if ($flags -ne 0x800) { $problems += "DependentLoadFlags is $flags, not 0x800" }
           if ($problems) { throw ("deskfolds.exe: " + ($problems -join '; ') + '.') }
-          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$PWD\target\release\deskfolds.exe.sha256", "$hash  deskfolds.exe`n")
-          "deskfolds.exe: $($b.Length) bytes, SHA-256 $hash"
+          "deskfolds.exe: $($b.Length) bytes"
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+            $iscc = Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc.FullName installer\deskfolds.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setup = Get-Item target\installer\deskfolds-Setup-*.exe
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$($setup.FullName).sha256", "$hash  $($setup.Name)`n")
+          "$($setup.Name): $($setup.Length) bytes, SHA-256 $hash"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: deskfolds
+          name: deskfolds-Setup
           path: |
-            target/release/deskfolds.exe
-            target/release/deskfolds.exe.sha256
+            target/installer/deskfolds-Setup-*.exe
+            target/installer/deskfolds-Setup-*.exe.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -112,7 +126,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: deskfolds
+          name: deskfolds-Setup
 
       - name: Publish the release
         env:
@@ -120,13 +134,14 @@ jobs:
           REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          # The exe is the one the build job hashed.
-          sha256sum --check --strict deskfolds.exe.sha256
-          hash=$(cut -d' ' -f1 deskfolds.exe.sha256 | tr 'a-f' 'A-F')
-          notes=$(printf 'Download **deskfolds.exe** below and see [Install](https://github.com/%s#install) in the README.\n\nSHA-256 of deskfolds.exe: `%s`' "$REPO" "$hash")
+          # The installer of this tag's version, the one the build job hashed.
+          setup="deskfolds-Setup-${TAG#v}.exe"
+          sha256sum --check --strict "$setup.sha256"
+          hash=$(cut -d' ' -f1 "$setup.sha256" | tr 'a-f' 'A-F')
+          notes=$(printf 'Download **%s** below and run it: see [Install](https://github.com/%s#install) in the README. Already installed? Settings > About & advanced > **Check for updates** installs it for you.\n\nSHA-256 of %s: `%s`' "$setup" "$REPO" "$setup" "$hash")
           if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
             # A release made by hand for this tag: the files are added to it.
-            gh release upload "$TAG" deskfolds.exe deskfolds.exe.sha256 --repo "$REPO" --clobber
+            gh release upload "$TAG" "$setup" "$setup.sha256" --repo "$REPO" --clobber
           else
-            gh release create "$TAG" deskfolds.exe deskfolds.exe.sha256 --repo "$REPO" --verify-tag --title "deskfolds $TAG" --notes "$notes" --generate-notes
+            gh release create "$TAG" "$setup" "$setup.sha256" --repo "$REPO" --verify-tag --title "deskfolds $TAG" --notes "$notes" --generate-notes
           fi

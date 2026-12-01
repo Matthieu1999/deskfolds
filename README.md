@@ -9,7 +9,7 @@ Panels are locked in place: they don't move unless you unlock them, all of
 them or one by one.
 
 - **Native and light**: one small program, with no framework or runtime to
-  install: [download](#option-a-download-it) one file and run it. About 950 KB
+  install: [download](#option-a-download-it) its installer and run it. About 1 MB
   on disk, under 10 MB of memory, and no CPU use while idle (it only wakes up
   when you use it). See [Size and memory](#size-and-memory).
 - **Locked in place**: panels don't move while locked, and other programs
@@ -56,7 +56,7 @@ them or one by one.
 
 - Windows 11, or Windows 10 version 1903 or later. deskfolds is tested on
   Windows 11.
-- Nothing else to use the ready-made download.
+- Nothing else to use the installer.
 - To build it yourself: [Rust](https://rustup.rs) (1.88 or later) and
   Microsoft's C++ build tools. Step 1 of [Option B](#option-b-build-it-from-its-source-code)
   installs them, along with Git.
@@ -65,23 +65,22 @@ them or one by one.
 
 There are two ways, and both give the same program:
 
-- **Option A: download it.** The easiest: one file, nothing to install.
+- **Option A: download the installer.** The easiest, and deskfolds then
+  updates itself from Settings.
 - **Option B: build it from its source code.** It takes a few minutes the
   first time.
 
-### Option A: download it
+### Option A: download the installer
 
 1. Open the [latest release](https://github.com/Matthieu1999/deskfolds/releases/latest)
-   and download **deskfolds.exe**.
-2. Put it in a folder of its own that you keep, for example
-   `%LOCALAPPDATA%\Programs\deskfolds`. To open that place, paste it in the
-   address bar of File Explorer (create the `deskfolds` folder if it is not
-   there). **Start with Windows** remembers where the file is, so choose its
-   place before you turn it on.
-3. Double-click **deskfolds.exe**. The first time, Windows may show
-   **Windows protected your PC**: deskfolds is not signed with a paid
-   certificate, so Windows does not know it yet. Click **More info**, then
-   **Run anyway**. Windows usually does not ask again for that file.
+   and download **`deskfolds-Setup-<version>.exe`**.
+2. Double-click it. The first time, Windows may show **Windows protected your
+   PC**: deskfolds is not signed with a paid certificate, so Windows does not
+   know it yet. Click **More info**, then **Run anyway**.
+3. Follow its steps. It installs deskfolds for you only, with no
+   administrator rights, in `%LOCALAPPDATA%\Programs\deskfolds`. It adds
+   deskfolds to the Start menu and to **Settings > Apps** (to uninstall it),
+   offers **Start deskfolds with Windows**, and starts deskfolds at the end.
 
 Then see [First start](#first-start).
 
@@ -96,12 +95,20 @@ in the folder of the file, with the SHA-256 shown on the release page between
 the quotes. It prints `True` when they are the same:
 
 ```powershell
-(Get-FileHash .\deskfolds.exe).Hash -eq "PASTE-THE-SHA-256-HERE"
+(Get-FileHash .\deskfolds-Setup-1.0.0.exe).Hash -eq "PASTE-THE-SHA-256-HERE"
 ```
 
-deskfolds.exe needs nothing else: no .NET, no Visual C++ Redistributable. It
-is built from this repository by GitHub, on GitHub's own machines, each time a
-version is released (see [Making a release](#making-a-release)).
+deskfolds needs nothing else: no .NET, no Visual C++ Redistributable. The
+installer is built from this repository by GitHub, on GitHub's own machines,
+each time a version is released (see [Making a release](#making-a-release)).
+
+#### Coming from a downloaded deskfolds.exe (0.6.1 and earlier)
+
+Versions up to 0.6.1 were a single `deskfolds.exe` with no installer. Run the
+installer as above: it closes the deskfolds that is running, your folders and
+settings are kept, and the Start menu entry and the desktop menu entry then
+open the installed deskfolds. Choose **Start deskfolds with Windows** in the
+installer if you want it. Then delete the old `deskfolds.exe`.
 
 ### Option B: build it from its source code
 
@@ -166,53 +173,48 @@ in Windows Settings > Personalization > Taskbar > Other system tray icons.
 
 The first time, a **Welcome** window offers what deskfolds can add to
 Windows: the Start menu shortcut (checked), **Start with Windows** and the
-desktop menu entry (not checked). Nothing is added unless you click
-**Start**; the same choices are in Settings > **Windows integration**. Its
-**See what deskfolds can do** opens Settings > **Help**.
+desktop menu entry (checked when the installer already added them). Nothing
+changes unless you click **Start**; the same choices are in Settings >
+**Windows integration**. Its **See what deskfolds can do** opens Settings >
+**Help**.
 
 Only one copy of deskfolds runs at a time: starting it again does nothing.
 
 ### Start it with Windows
 
-Tray menu > **Start with Windows**, or Settings > Windows integration >
-**Start with Windows**.
+The installer offers it, and you can change it at any time: tray menu >
+**Start with Windows**, or Settings > Windows integration > **Start with
+Windows**.
 
-Windows then starts deskfolds from the place it is in now. Keep
-`deskfolds.exe` (or the `deskfolds` folder you built it in) where it is: if
-you move or delete it, deskfolds no longer starts with Windows. To use another
-place, quit deskfolds, move `deskfolds.exe` there, start it from there, and
-turn **Start with Windows** off and on again.
+If you built deskfolds yourself, Windows starts it from the place it is in
+now: keep the `deskfolds` folder you built it in where it is.
 
 ### Find it in the Start menu and Windows search
 
-Settings > **Windows integration** > **Show deskfolds in the Start menu and in
-Windows search** adds a shortcut to `deskfolds.exe` in your own Start menu
-folder (`%APPDATA%\Microsoft\Windows\Start Menu\Programs`). Windows search
-then finds deskfolds as an app, and you can pin it to Start or to the taskbar.
-No administrator rights and no signature are needed. If you move
-`deskfolds.exe`, the shortcut follows it the next time deskfolds starts.
+The installer adds deskfolds to your own Start menu folder
+(`%APPDATA%\Microsoft\Windows\Start Menu\Programs`): Windows search then finds
+it as an app, and you can pin it to Start or to the taskbar. Settings >
+**Windows integration** > **Show deskfolds in the Start menu and in Windows
+search** removes it or adds it back, and an update keeps your choice.
 
 ### Update
 
-deskfolds does not update itself. Settings > **About & advanced** shows the
-version you have, and the [releases page](https://github.com/Matthieu1999/deskfolds/releases)
-lists the new ones. Your folders, shortcuts and settings are kept when you
-update: they are in `%APPDATA%\deskfolds`, not in the program.
+Settings > **About & advanced** > **Check for updates** asks GitHub whether a
+newer version is out. If one is, the button becomes **Update to** that
+version: deskfolds downloads that release's installer, checks it against the
+SHA-256 published with it, and starts it. Follow its steps: it closes
+deskfolds, updates it and starts it again. deskfolds never checks on its own.
 
-#### If you downloaded it (option A)
-
-1. Quit deskfolds: tray menu > **Quit**. Windows does not let you replace a
-   program that is running.
-2. Download the new **deskfolds.exe** from the
-   [latest release](https://github.com/Matthieu1999/deskfolds/releases/latest).
-3. Replace the old file with it: same folder, same name `deskfolds.exe`. Move
-   the new file into that folder and choose **Replace the file in the
-   destination**, or delete the old `deskfolds.exe` first. With the same
-   place and name, **Start with Windows** keeps working.
-4. Double-click the new `deskfolds.exe`. Windows may ask once more to
-   **Run anyway**, since it is a new file.
+Your folders, shortcuts and settings are kept when you update: they are in
+`%APPDATA%\deskfolds`, not in the program. The
+[releases page](https://github.com/Matthieu1999/deskfolds/releases) lists
+every version and what changed. Running a newer installer by hand does the
+same.
 
 #### If you built it (option B)
+
+**Update to** installs the released version (as in option A) instead of the
+one you built. To keep building it yourself:
 
 1. Quit deskfolds: tray menu > **Quit**. Windows does not let the build
    replace a program that is running.
@@ -230,21 +232,24 @@ update: they are in `%APPDATA%\deskfolds`, not in the program.
 
 ### Uninstall
 
-1. Turn off what deskfolds added to Windows, then quit deskfolds: in
-   Settings > **Windows integration**, uncheck **Start menu and search**,
-   **Start with Windows** and **Desktop menu**. If you forgot and already
-   deleted it: turn deskfolds off in Windows Settings > Apps > Startup, delete
-   `deskfolds.lnk` in `%APPDATA%\Microsoft\Windows\Start Menu\Programs`,
-   and delete the registry key
-   `HKEY_CURRENT_USER\Software\Classes\DesktopBackground\Shell\deskfolds.newfolder`.
-2. Get back the files you dragged into folders. They are in each folder's
+1. Get back the files you dragged into folders. They are in each folder's
    storage folder: by default `deskfolds\<folder name>` inside your Documents
    folder (which may be in OneDrive). Deleting a folder in Settings with
    **Move them back to the desktop** also brings them back.
-3. Delete `deskfolds.exe` (or the `deskfolds` folder you built it in), and,
-   if you no longer want your settings, `%APPDATA%\deskfolds`.
-4. If you installed the build tools only for deskfolds, remove them with
-   `winget uninstall` and the same ids as in step 1 of option B.
+2. Windows Settings > **Apps** > **Installed apps** > deskfolds > **Uninstall**.
+   It closes deskfolds and removes it, with its Start menu entry, **Start with
+   Windows** and the desktop menu entry. It keeps your folders and settings
+   in `%APPDATA%\deskfolds`: delete that folder if you no longer want them.
+
+If you built it (option B): first turn off what it added to Windows, in
+Settings > **Windows integration** (uncheck **Start menu and search**,
+**Start with Windows** and **Desktop menu**), quit it, then delete the
+`deskfolds` folder you built it in. If you forgot and already deleted it: turn
+deskfolds off in Windows Settings > Apps > Startup, delete `deskfolds.lnk` in
+`%APPDATA%\Microsoft\Windows\Start Menu\Programs`, and delete the registry key
+`HKEY_CURRENT_USER\Software\Classes\DesktopBackground\Shell\deskfolds.newfolder`.
+If you installed the build tools only for deskfolds, remove them with
+`winget uninstall` and the same ids as in step 1 of option B.
 
 ## Use
 
@@ -513,9 +518,10 @@ change always reaches the right one and the config file stays clean.
 - The settings window is always dark. Windows' own dialogs (color picker,
   file picker, confirmations) follow their own theme.
 - So far tested only at 100 % display scaling.
-- deskfolds.exe is not signed with a paid code-signing certificate, so
-  Windows SmartScreen asks before running a new version (**More info** >
-  **Run anyway**), and Smart App Control, when it is on, blocks it.
+- deskfolds and its installer are not signed with a paid code-signing
+  certificate, so Windows SmartScreen asks before running an installer
+  downloaded with a browser (**More info** > **Run anyway**), and Smart App
+  Control, when it is on, blocks it.
 
 ## Size and memory
 
@@ -533,7 +539,7 @@ shortcuts.
 | Unlocked, with the arrangement's frame | 5.0 MB | 33 MB |
 | After closing the settings window | 5.0 MB | 33 MB |
 
-`deskfolds.exe` is about 950 KB, with the C runtime inside it. At rest it uses no CPU (0 ms over 10
+`deskfolds.exe` is about 1 MB, with the C runtime inside it. At rest it uses no CPU (0 ms over 10
 seconds, also with new desktop shortcuts put away, whose thread sleeps until
 Windows tells it a file appeared): it only runs when you move the mouse over a
 folder, open the menu or the settings window, or when Windows tells it
@@ -555,13 +561,29 @@ For the maintainer. Releases are built and published by GitHub Actions
    git push origin v0.5.0
    ```
 
-3. GitHub tests and builds `deskfolds.exe` and publishes the release with it
-   and its SHA-256. It stops without publishing if the tag does not match the
-   version in `Cargo.toml`, if the tag is not on `main`, or if the exe needs
-   the Visual C++ runtime or contains a path of the build machine. Follow it
-   in the **Actions** tab.
+3. GitHub tests and builds `deskfolds.exe`, builds its installer with
+   [Inno Setup](https://jrsoftware.org/isinfo.php)
+   (`installer\deskfolds.iss`), and publishes the release with
+   `deskfolds-Setup-<version>.exe` and its SHA-256: the files **Update to**
+   in deskfolds downloads. It stops without publishing if the tag does not
+   match the version in `Cargo.toml`, if the tag is not on `main`, or if the
+   exe needs the Visual C++ runtime or contains a path of the build machine.
+   Follow it in the **Actions** tab.
 
-Every pull request is built and checked the same way, without publishing.
+Every pull request is built and checked the same way, without publishing; the
+installer is kept for 7 days as an artifact of the run.
+
+To build the installer on your PC, with Inno Setup 6 installed (it reads the
+version from `Cargo.toml`):
+
+```powershell
+cargo build --release
+iscc installer\deskfolds.iss
+```
+
+It is written to `target\installer`. To test **Update to** without a release,
+a debug build (`cargo build`) started with `DESKFOLDS_UPDATE_SERVER=127.0.0.1:8765`
+asks that plain-http server instead of github.com, at the same paths.
 
 ## License
 

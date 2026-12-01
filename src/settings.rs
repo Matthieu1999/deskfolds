@@ -40,11 +40,15 @@ use crate::dragdrop::{self, DropHandler, storage_root};
 use crate::panel::{self, DEFAULT_PANEL_ICON, LOCKED};
 use crate::store;
 use crate::ui::{self, Ask, MenuEntry};
+use crate::update;
 use crate::util::{self, error_box, launch, load_icon, resolve, wide};
 
 const CLASS: &str = "deskfolds.settings";
 /// Posted to itself: refresh the controls from the store, once, later.
 const WM_APP_SYNC: u32 = WM_APP + 20;
+/// Posted by the update's thread: LPARAM is a boxed `Result<Option<update::Check>, String>`,
+/// None once the installer has started.
+const WM_APP_UPDATE: u32 = WM_APP + 21;
 const CLIENT_W: i32 = 880;
 const CLIENT_H: i32 = 620;
 const SIDE_W: i32 = 188;
@@ -166,6 +170,8 @@ const V_BACKUPS: i32 = 503;
 const V_RESTORE: i32 = 504;
 const V_OPEN_BACKUPS: i32 = 505;
 const V_RESET: i32 = 506;
+const V_VERSION: i32 = 507;
+const V_UPDATE: i32 = 508;
 
 const L_SNAP: i32 = 600;
 const L_GAP: i32 = 601;
@@ -344,6 +350,11 @@ struct Win {
     /// Where new desktop shortcuts may go, as in the list of the Windows
     /// integration page: "" (they stay on the desktop), then folder names.
     shortcut_targets: Vec<String>,
+    /// What the update's thread is doing, or that the installer has started,
+    /// shown after the version. The button waits meanwhile.
+    busy: Option<String>,
+    /// What the last update check found, or why it failed.
+    update: Option<Result<update::Check, String>>,
 }
 
 fn win<'a>(hwnd: HWND) -> Option<&'a mut Win> {
@@ -496,6 +507,8 @@ pub fn open(panel: Option<u32>, rename: bool) {
         screens: Vec::new(),
         anchor: (0, 0),
         shortcut_targets: Vec::new(),
+        busy: None,
+        update: None,
     });
     let area = work_area_at_cursor();
     let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
@@ -1192,7 +1205,8 @@ impl Win {
     fn build_about(&mut self) {
         self.heading("About & advanced");
         let lx = 200;
-        self.label(&format!("deskfolds {}", env!("CARGO_PKG_VERSION")), lx, 56, 400);
+        self.create("STATIC", "", SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS, 0, (lx, 56, 430, 24), V_VERSION);
+        self.button("Check for updates", 640, 56, 224, V_UPDATE);
         self.help("Native Rust · MIT license · github.com/Matthieu1999/deskfolds", lx, 78, 420);
 
         self.label("Configuration file", lx, 116, 300);
@@ -1210,6 +1224,32 @@ impl Win {
         self.label("Reset appearance, behavior and layout", lx, 382, 300);
         self.help("Folders, shortcuts and the storage folder are kept. A backup is made first.", lx, 404, 420);
         self.button("Reset…", 640, 382, 130, V_RESET);
+    }
+
+    /// Checks for a newer version, or installs the one found, on another
+    /// thread, so the window keeps responding.
+    fn update(&mut self) {
+        let hwnd = self.hwnd as isize;
+        let version = match &self.update {
+            Some(Ok(update::Check::Available(v))) => Some(v.clone()),
+            _ => None,
+        };
+        self.busy = Some(match &version {
+            Some(v) => format!("downloading version {v}…"),
+            None => "checking for updates…".into(),
+        });
+        std::thread::spawn(move || {
+            let result: Result<Option<update::Check>, String> = match version {
+                Some(v) => update::install(&v).map(|()| None).map_err(|e| format!("could not update: {e}")),
+                None => update::check().map(Some).map_err(|e| format!("could not check: {e}")),
+            };
+            let result = Box::into_raw(Box::new(result));
+            // Closed window: nobody will read the result, free it here.
+            if unsafe { PostMessageW(hwnd as HWND, WM_APP_UPDATE, 0, result as isize) } == 0 {
+                drop(unsafe { Box::from_raw(result) });
+            }
+        });
+        self.request_sync();
     }
 
     // ---- Filling the controls from the store ----
@@ -1572,6 +1612,22 @@ impl Win {
     }
 
     fn sync_about(&mut self) {
+        let note = match (&self.busy, &self.update) {
+            (Some(busy), _) => busy.clone(),
+            (_, Some(Ok(update::Check::Available(v)))) => format!("version {v} is available"),
+            (_, Some(Ok(update::Check::UpToDate))) => "the latest version".into(),
+            (_, Some(Ok(update::Check::NoRelease))) => "no version published yet".into(),
+            (_, Some(Err(e))) => e.clone(),
+            (_, None) => String::new(),
+        };
+        let version = format!("deskfolds {}", env!("CARGO_PKG_VERSION"));
+        self.set_text(V_VERSION, &if note.is_empty() { version } else { format!("{version} · {note}") });
+        let button = match &self.update {
+            Some(Ok(update::Check::Available(v))) => format!("Update to {v}"),
+            _ => "Check for updates".into(),
+        };
+        self.set_text(V_UPDATE, &button);
+        self.enable(V_UPDATE, self.busy.is_none());
         let (path, backups) = store::with(|s| (s.path().display().to_string(), s.backups()));
         self.set_text(V_CONFIG, &path);
         let list = self.get(V_BACKUPS);
@@ -1947,6 +2003,7 @@ impl Win {
                 }
             }
             B_STORAGE_DEFAULT => store::change(|s| s.update_settings(|st| st.storage_dir.clear())),
+            V_UPDATE => self.update(),
             V_NOTEPAD => util::open_in_notepad(&config::path()),
             V_RELOAD => crate::reload_config(),
             V_RESTORE => self.restore_backup(),
@@ -2262,6 +2319,22 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         match msg {
             WM_APP_SYNC => {
                 w.sync();
+                return 0;
+            }
+            WM_APP_UPDATE => {
+                w.busy = None;
+                match *Box::from_raw(lparam as *mut Result<Option<update::Check>, String>) {
+                    Ok(None) => w.busy = Some("the installer has started: follow its steps".into()),
+                    Ok(Some(check)) => w.update = Some(Ok(check)),
+                    Err(e) => {
+                        w.update = Some(Err(e.clone()));
+                        w.request_sync();
+                        // The line after the version is too short for the folder and the reason.
+                        error_box(&format!("deskfolds {e}"));
+                        return 0;
+                    }
+                }
+                w.request_sync();
                 return 0;
             }
             WM_ERASEBKGND => {
