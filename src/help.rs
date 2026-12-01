@@ -129,6 +129,7 @@ pub const TOPICS: &[Topic] = &[
                 "deskfolds never overwrites a file: a name already taken becomes \"name (2)\". Apart from its own files, it deletes one only when you choose Delete (to the Recycle Bin; Windows asks first when it can only delete it for good), or the original of a shortcut for all users you move in (to the Recycle Bin, once it is copied).",
             ),
             ("A mistake?", "About & advanced > Previous versions > Restore…"),
+            ("A new version?", "About & advanced > Check for updates. deskfolds never checks on its own."),
             ("Find deskfolds", "In the Start menu and Windows search, if you chose so in Windows integration."),
             ("Start with Windows", "Tray menu > Start with Windows, or Settings > Windows integration."),
             ("Quit", "Tray menu > Quit."),

@@ -13,6 +13,7 @@ mod shellmenu;
 mod slider;
 mod store;
 mod ui;
+mod update;
 mod util;
 mod watch;
 mod welcome;

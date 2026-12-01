@@ -194,10 +194,13 @@ No administrator rights and no signature are needed. If you move
 
 ### Update
 
-deskfolds does not update itself. Settings > **About & advanced** shows the
-version you have, and the [releases page](https://github.com/Matthieu1999/deskfolds/releases)
-lists the new ones. Your folders, shortcuts and settings are kept when you
-update: they are in `%APPDATA%\deskfolds`, not in the program.
+Settings > **About & advanced** shows the version you have. **Check for
+updates** asks GitHub whether a newer one is out; if so, **Open release page**
+opens it, with what changed and the download. deskfolds never checks on its
+own, and does not install the new version itself: replace the file as below.
+The [releases page](https://github.com/Matthieu1999/deskfolds/releases) lists
+every version. Your folders, shortcuts and settings are kept when you update:
+they are in `%APPDATA%\deskfolds`, not in the program.
 
 #### If you downloaded it (option A)
 
