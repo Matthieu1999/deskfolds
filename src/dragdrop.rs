@@ -346,8 +346,9 @@ pub fn is_stored(path: &str, root: &Path) -> bool {
     if Path::new(&expanded).components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::CurDir)) {
         return false;
     }
-    let root = root.to_string_lossy().to_lowercase();
-    expanded.to_lowercase().starts_with(&format!("{}\\", root.trim_end_matches('\\')))
+    let (path, root) = (PathBuf::from(expanded.to_lowercase()), PathBuf::from(root.to_string_lossy().to_lowercase()));
+    // Something inside it, never the folder itself ("root\" or "root\."), which Delete would recycle whole.
+    path.strip_prefix(&root).is_ok_and(|rest| rest.components().next().is_some())
 }
 
 /// A free name for `file_name` in `dir`: itself, or "name (2)", "name (3)"...
@@ -422,6 +423,10 @@ mod tests {
         // Going up with ".." is never "inside", and a drive is never a storage folder.
         assert!(!is_stored("C:\\Users\\me\\Documents\\deskfolds\\Apps\\..\\..\\..\\Pictures", root));
         assert!(!is_stored("C:\\Windows\\notepad.exe", Path::new("C:\\")));
+        // The storage folder itself is not a file in it, however it is written.
+        for itself in ["C:\\Users\\me\\Documents\\deskfolds", "c:\\users\\me\\documents\\deskfolds\\", "C:\\Users\\me\\Documents\\deskfolds\\.", "C:\\Users\\me\\Documents\\deskfolds\\\\"] {
+            assert!(!is_stored(itself, root), "{itself}");
+        }
     }
 
     #[test]
