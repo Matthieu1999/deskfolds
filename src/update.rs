@@ -1,7 +1,8 @@
 //! Updating deskfolds from its GitHub releases, as ShojiScreens and Corelume
 //! do: nothing here runs on its own, only the button in Settings > About &
 //! advanced calls it. Updating runs the release's installer, which closes
-//! deskfolds, replaces it and starts it again.
+//! deskfolds, replaces it and starts it again, and only if the release key
+//! built into deskfolds signed it.
 
 use std::ptr::{null, null_mut};
 
@@ -11,13 +12,20 @@ use windows_sys::Win32::Networking::WinHttp::{
     WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
     WinHttpSetOption,
 };
-use windows_sys::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
+use windows_sys::Win32::Security::Cryptography::{
+    BCRYPT_ECCPUBLIC_BLOB, BCRYPT_ECDSA_P256_ALG_HANDLE, BCRYPT_SHA256_ALG_HANDLE, BCryptDestroyKey, BCryptHash,
+    BCryptImportKeyPair, BCryptVerifySignature,
+};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::util::wide;
 
 const REPO: &str = "/Matthieu1999/deskfolds";
+
+/// The public release key: the X and Y of a point on the P-256 curve, in hexadecimal.
+/// `scripts/sign-release.ps1` signs installers with its private half, which stays with the owner.
+const RELEASE_KEY: &str = include_str!("../installer/release-key.pub");
 
 #[derive(Debug, PartialEq)]
 pub enum Check {
@@ -40,16 +48,21 @@ pub fn check() -> Result<Check, String> {
     }
 }
 
-/// Downloads the installer of this release, checks it against the SHA-256
-/// published with it, saves it in the temporary folder and starts it, with
-/// its usual steps. It closes deskfolds itself before updating it.
+/// Downloads the installer of this release and its signature, checks the
+/// signature against the release key, saves the installer in the temporary
+/// folder and starts it, with its usual steps. It closes deskfolds itself
+/// before updating it.
 pub fn install(version: &str) -> Result<(), String> {
     let name = format!("deskfolds-Setup-{version}.exe");
     let url = format!("{REPO}/releases/download/v{version}/{name}");
-    let expected = published_sha256(&download(&format!("{url}.sha256"))?)?;
+    let signature = match request("GET", &format!("{url}.sig"), true)? {
+        (200, _, body) => body,
+        (404, _, _) => return Err("this version's installer is not signed: download it from GitHub by hand".into()),
+        (status, _, _) => return Err(format!("the download answered with status {status}")),
+    };
     let setup = download(&url)?;
-    if sha256(&setup)? != expected {
-        return Err("the installer does not match its SHA-256 on GitHub".into());
+    if !signed_by(&release_key()?, &setup, &signature)? {
+        return Err("the installer is not signed with the deskfolds release key".into());
     }
     let path = std::env::temp_dir().join(name);
     std::fs::write(&path, setup).map_err(|e| format!("cannot save the installer: {e}"))?;
@@ -67,15 +80,20 @@ fn download(path: &str) -> Result<Vec<u8>, String> {
     Ok(body)
 }
 
-/// The `.sha256` file of a release: the hash in hex, then the file name.
-fn published_sha256(file: &[u8]) -> Result<String, String> {
-    let text = String::from_utf8_lossy(file);
-    let hash = text.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
-    if hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-        Ok(hash)
-    } else {
-        Err("the SHA-256 published on GitHub cannot be read".into())
+/// The key installers must be signed with. Debug builds only:
+/// DESKFOLDS_UPDATE_KEY replaces it, to test updates with a throwaway key.
+fn release_key() -> Result<Vec<u8>, String> {
+    let test = if cfg!(debug_assertions) { std::env::var("DESKFOLDS_UPDATE_KEY").ok() } else { None };
+    from_hex(test.as_deref().unwrap_or(RELEASE_KEY).trim())
+        .filter(|key| key.len() == 64)
+        .ok_or_else(|| "the release key built into deskfolds is not valid".into())
+}
+
+fn from_hex(text: &str) -> Option<Vec<u8>> {
+    if !text.is_ascii() || !text.len().is_multiple_of(2) {
+        return None;
     }
+    (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok()).collect()
 }
 
 fn read(location: &str, current: &str) -> Check {
@@ -170,18 +188,42 @@ impl Drop for Handle {
     }
 }
 
-fn sha256(bytes: &[u8]) -> Result<String, String> {
+/// Whether `signature` is the ECDSA P-256 signature of the SHA-256 of `data` by `public_key`
+/// (X then Y, 64 bytes). The signature is R then S, 64 bytes, as .NET and Windows write it.
+fn signed_by(public_key: &[u8], data: &[u8], signature: &[u8]) -> Result<bool, String> {
+    if public_key.len() != 64 || signature.len() != 64 {
+        return Ok(false);
+    }
+    // A BCRYPT_ECCKEY_BLOB: the P-256 public key magic and the size of a coordinate, then X and Y.
+    let mut blob = Vec::with_capacity(72);
+    blob.extend_from_slice(&0x3153_4345u32.to_le_bytes());
+    blob.extend_from_slice(&32u32.to_le_bytes());
+    blob.extend_from_slice(public_key);
+    let digest = sha256(data)?;
+    unsafe {
+        let mut key = null_mut();
+        if BCryptImportKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, null_mut(), BCRYPT_ECCPUBLIC_BLOB, &mut key, blob.as_ptr(), 72, 0) < 0 {
+            return Err("the release key built into deskfolds is not valid".into());
+        }
+        let valid = BCryptVerifySignature(key, null(), digest.as_ptr(), 32, signature.as_ptr(), 64, 0) == 0;
+        BCryptDestroyKey(key);
+        Ok(valid)
+    }
+}
+
+fn sha256(bytes: &[u8]) -> Result<[u8; 32], String> {
     let mut digest = [0u8; 32];
     let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, null(), 0, bytes.as_ptr(), bytes.len() as u32, digest.as_mut_ptr(), 32) };
     if status < 0 {
         return Err("cannot compute the SHA-256 of the download".into());
     }
-    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+    Ok(digest)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::Security::Cryptography::BCRYPT_KEY_HANDLE;
 
     #[test]
     fn versions_compare_as_numbers() {
@@ -200,29 +242,72 @@ mod tests {
         assert_eq!(read("", "1.0.0"), Check::NoRelease);
     }
 
+    /// A key pair made by Windows, as the release key's private half would be.
+    fn key_pair() -> (BCRYPT_KEY_HANDLE, Vec<u8>) {
+        use windows_sys::Win32::Security::Cryptography::{BCryptExportKey, BCryptFinalizeKeyPair, BCryptGenerateKeyPair};
+        unsafe {
+            let mut key = null_mut();
+            assert_eq!(BCryptGenerateKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, &mut key, 256, 0), 0);
+            assert_eq!(BCryptFinalizeKeyPair(key, 0), 0);
+            let (mut blob, mut len) = ([0u8; 72], 0u32);
+            assert_eq!(BCryptExportKey(key, null_mut(), BCRYPT_ECCPUBLIC_BLOB, blob.as_mut_ptr(), 72, &mut len, 0), 0);
+            assert_eq!(len, 72);
+            (key, blob[8..].to_vec())
+        }
+    }
+
+    fn sign(key: BCRYPT_KEY_HANDLE, data: &[u8]) -> Vec<u8> {
+        use windows_sys::Win32::Security::Cryptography::BCryptSignHash;
+        let (mut signature, mut len, digest) = ([0u8; 64], 0u32, sha256(data).unwrap());
+        let status = unsafe { BCryptSignHash(key, null(), digest.as_ptr(), 32, signature.as_mut_ptr(), 64, &mut len, 0) };
+        assert_eq!(status, 0);
+        signature[..len as usize].to_vec()
+    }
+
     #[test]
-    fn the_published_sha256_is_read() {
-        let hash = "c351ca3335ddfd44f3a97d6bc6b8b7e793b5f918dcdd9a0964149e0e15043ae9";
-        assert_eq!(published_sha256(format!("{}  deskfolds.exe\n", hash.to_uppercase()).as_bytes()).unwrap(), hash);
-        assert!(published_sha256(b"<html>Not Found</html>").is_err());
-        assert!(published_sha256(b"").is_err());
+    fn installers_must_be_signed_with_the_release_key() {
+        let (key, public) = key_pair();
+        let (other, other_public) = key_pair();
+        let installer = b"deskfolds-Setup-9.9.9.exe";
+        let signature = sign(key, installer);
+        assert_eq!(signed_by(&public, installer, &signature), Ok(true));
+        assert_eq!(signed_by(&public, b"something else", &signature), Ok(false));
+        assert_eq!(signed_by(&other_public, installer, &signature), Ok(false));
+        assert_eq!(signed_by(&public, installer, &sign(other, installer)), Ok(false));
+        assert_eq!(signed_by(&public, installer, &signature[..63]), Ok(false));
+        unsafe {
+            BCryptDestroyKey(key);
+            BCryptDestroyKey(other);
+        }
+    }
+
+    #[test]
+    fn the_built_in_release_key_is_a_curve_point() {
+        let key = from_hex(RELEASE_KEY.trim()).unwrap();
+        assert_eq!(key.len(), 64);
+        // Windows refuses a point that is not on the curve.
+        assert!(signed_by(&key, b"", &[1; 64]).is_ok());
+        assert_eq!(from_hex("0g"), None);
+        assert_eq!(from_hex("abc"), None);
     }
 
     #[test]
     fn sha256_of_a_known_input() {
-        assert_eq!(sha256(b"abc").unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let expected = from_hex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad").unwrap();
+        assert_eq!(sha256(b"abc").unwrap().to_vec(), expected);
     }
 
     #[test]
     #[ignore = "asks GitHub: cargo test -- --ignored"]
-    fn the_latest_installer_matches_its_sha256() {
+    fn the_latest_installer_is_signed_with_the_release_key() {
         let (status, location, _) = request("HEAD", &format!("{REPO}/releases/latest"), false).unwrap();
         assert_eq!(status, 302);
         let (_, tag) = location.rsplit_once("/releases/tag/").expect("a release");
         let url = format!("{REPO}/releases/download/{tag}/deskfolds-Setup-{}.exe", tag.trim_start_matches('v'));
-        let expected = published_sha256(&download(&format!("{url}.sha256")).unwrap()).unwrap();
         let setup = download(&url).unwrap();
-        assert_eq!(sha256(&setup).unwrap(), expected);
-        println!("{tag}: {} bytes, sha256 {expected}", setup.len());
+        let signature = download(&format!("{url}.sig")).unwrap();
+        // The built-in key, never the debug override.
+        assert_eq!(signed_by(&from_hex(RELEASE_KEY.trim()).unwrap(), &setup, &signature), Ok(true));
+        println!("{tag}: {} bytes, signed with the release key", setup.len());
     }
 }
