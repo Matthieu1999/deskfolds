@@ -545,6 +545,28 @@ Windows tells it a file appeared): it only runs when you move the mouse over a
 folder, open the menu or the settings window, or when Windows tells it
 something changed.
 
+## Checks before each push
+
+For the maintainer. The checks run on your PC, not on GitHub: the pre-push
+hook runs clippy (warnings are errors), the tests, a secret scan of the whole
+history (gitleaks), `cargo audit` and the release build with its installer.
+If one fails, nothing is pushed. Once the push is done, the commit gets the
+**local-ci** status on GitHub, which its pull request shows. Pull requests are
+not built again on GitHub.
+
+Once per clone, with [gitleaks](https://github.com/gitleaks/gitleaks),
+[cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit),
+Inno Setup 6 and the [GitHub CLI](https://cli.github.com) (`gh auth login`)
+installed:
+
+```powershell
+git config core.hooksPath .githooks
+```
+
+The hook tests the working tree, so it only pushes the current commit, with
+no uncommitted changes. Quit a deskfolds running from `target\release` first:
+the release build replaces it. Security: see [SECURITY.md](SECURITY.md).
+
 ## Making a release
 
 For the maintainer. Releases are built and published by GitHub Actions
@@ -570,8 +592,9 @@ For the maintainer. Releases are built and published by GitHub Actions
    exe needs the Visual C++ runtime or contains a path of the build machine.
    Follow it in the **Actions** tab.
 
-Every pull request is built and checked the same way, without publishing; the
-installer is kept for 7 days as an artifact of the run.
+**Actions** > **Build and release** > **Run workflow** builds and checks it
+the same way without publishing; the installer is kept for 7 days as an
+artifact of the run.
 
 To build the installer on your PC, with Inno Setup 6 installed (it reads the
 version from `Cargo.toml`):

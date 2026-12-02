@@ -1,0 +1,58 @@
+#!/bin/sh
+# The project's checks, run here before anything leaves the machine, as for ShojiScreens. GitHub
+# does not run them again on pull requests: the reference-transaction hook marks the tested
+# commit as passed there (the "local-ci" status).
+set -e
+
+# Git gives one line per pushed ref: local ref, local commit, remote ref, remote commit.
+refs="$(cat)"
+
+# The steps test the working tree, so it must be exactly what is pushed: the current commit,
+# with no changes on top.
+head="$(git rev-parse HEAD)"
+for commit in $(echo "$refs" | cut -d' ' -f2); do
+  case "$commit" in *[!0]*) [ "$commit" = "$head" ] || {
+    echo "pre-push: check out what you push, so the checks test it" >&2
+    exit 1
+  } ;; esac
+done
+if [ -n "$(git status --porcelain)" ]; then
+  echo "pre-push: commit or stash your changes first, so the checks test what is pushed" >&2
+  exit 1
+fi
+
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+gitleaks git --redact --no-banner
+
+# Known vulnerabilities in the dependencies, and unsound code, from the RustSec database. Crates
+# that are only unmaintained are counted, not blocking: they have no fixed version to move to.
+if ! command -v cargo-audit >/dev/null 2>&1; then
+  echo "pre-push: cargo-audit is not installed: cargo install cargo-audit --locked" >&2
+  exit 1
+fi
+audit="$(cargo audit --deny unsound 2>&1)" || {
+  echo "$audit" >&2
+  exit 1
+}
+echo "$audit" | tail -n 1
+
+# The release build and the installer, as users get them. Quit a deskfolds running from
+# target\release first: Windows does not let the build replace it.
+cargo build --release --locked
+iscc=""
+for dir in "$(cygpath -u "$LOCALAPPDATA" 2>/dev/null)/Programs" "/c/Program Files (x86)" "/c/Program Files"; do
+  if [ -f "$dir/Inno Setup 6/ISCC.exe" ]; then
+    iscc="$dir/Inno Setup 6/ISCC.exe"
+    break
+  fi
+done
+if [ -z "$iscc" ]; then
+  echo "pre-push: Inno Setup 6 is not installed, so the installer was not built" >&2
+  exit 1
+fi
+"$iscc" -Qp installer/deskfolds.iss
+
+# Remember the tested commit for the reference-transaction hook.
+passed="$(git rev-parse --git-path ci-passed)"
+echo "$head" >> "$passed"
