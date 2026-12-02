@@ -91,16 +91,16 @@ Then see [First start](#first-start).
 - An antivirus may also be wary of a new, unsigned program at first.
 
 To check that the download is not damaged (optional), run this in PowerShell
-in the folder of the file, with the SHA-256 shown on the release page between
-the quotes. It prints `True` when they are the same:
+in the folder of the file, with the SHA-256 GitHub shows next to the file on
+the release page between the quotes. It prints `True` when they are the same:
 
 ```powershell
 (Get-FileHash .\deskfolds-Setup-1.0.0.exe).Hash -eq "PASTE-THE-SHA-256-HERE"
 ```
 
 deskfolds needs nothing else: no .NET, no Visual C++ Redistributable. The
-installer is built from this repository by GitHub, on GitHub's own machines,
-each time a version is released (see [Making a release](#making-a-release)).
+installer is built from this repository and signed by its maintainer each
+time a version is released (see [Making a release](#making-a-release)).
 
 #### Coming from a downloaded deskfolds.exe (0.6.1 and earlier)
 
@@ -201,9 +201,11 @@ search** removes it or adds it back, and an update keeps your choice.
 
 Settings > **About & advanced** > **Check for updates** asks GitHub whether a
 newer version is out. If one is, the button becomes **Update to** that
-version: deskfolds downloads that release's installer, checks it against the
-SHA-256 published with it, and starts it. Follow its steps: it closes
-deskfolds, updates it and starts it again. deskfolds never checks on its own.
+version: deskfolds downloads that release's installer and its signature, and
+starts the installer only if it is signed with the deskfolds release key,
+which is built into deskfolds. A release changed by anyone else, even on
+GitHub, is refused. Follow its steps: it closes deskfolds, updates it and
+starts it again. deskfolds never checks on its own.
 
 Your folders, shortcuts and settings are kept when you update: they are in
 `%APPDATA%\deskfolds`, not in the program. The
@@ -569,32 +571,36 @@ the release build replaces it. Security: see [SECURITY.md](SECURITY.md).
 
 ## Making a release
 
-For the maintainer. Releases are built and published by GitHub Actions
-(`.github/workflows/release.yml`), never from a personal PC:
+For the maintainer, the same way as for ShojiScreens and Corelume. Installers
+are signed with the maintainer's release key, an ECDSA P-256 key kept outside
+the repository; deskfolds embeds its public half, `installer\release-key.pub`.
+This is not a code signing certificate: SmartScreen still warns on a
+download.
 
-1. Set the new version in `Cargo.toml` (for example `version = "0.5.0"`), in
+1. Set the new version in `Cargo.toml` (for example `version = "1.0.1"`), in
    a pull request, and merge it.
-2. Tag that version on `main` and push the tag:
+2. Write the release notes in a Markdown file outside the repository, then:
 
    ```powershell
    git switch main
    git pull
-   git tag v0.5.0
-   git push origin v0.5.0
+   powershell -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Pfx <key file> -Notes <notes file>
    ```
 
-3. GitHub tests and builds `deskfolds.exe`, builds its installer with
+   It builds `deskfolds.exe` without the paths of your PC, and stops if it
+   still holds one, needs the Visual C++ runtime or could load DLLs from its
+   own folder. It builds the installer with
    [Inno Setup](https://jrsoftware.org/isinfo.php)
-   (`installer\deskfolds.iss`), and publishes the release with
-   `deskfolds-Setup-<version>.exe` and its SHA-256: the files **Update to**
-   in deskfolds downloads. It stops without publishing if the tag does not
-   match the version in `Cargo.toml`, if the tag is not on `main`, or if the
-   exe needs the Visual C++ runtime or contains a path of the build machine.
-   Follow it in the **Actions** tab.
+   (`installer\deskfolds.iss`) and signs it (`scripts\sign-release.ps1`).
+   Then, on GitHub, it tags `v<version>`, publishes the release with
+   `deskfolds-Setup-<version>.exe` and its `.sig`, the files **Update to**
+   in deskfolds downloads, and keeps the released commit as the branch
+   `release/<version>`. `-DryRun` builds, checks and signs without
+   publishing.
 
-**Actions** > **Build and release** > **Run workflow** builds and checks it
-the same way without publishing; the installer is kept for 7 days as an
-artifact of the run.
+**Actions** > **Build** > **Run workflow** builds and checks deskfolds on one
+of GitHub's machines, without publishing; the installer is kept for 7 days
+as an artifact of the run.
 
 To build the installer on your PC, with Inno Setup 6 installed (it reads the
 version from `Cargo.toml`):
