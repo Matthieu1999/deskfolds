@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -116,7 +117,12 @@ fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
         fs::create_dir_all(dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
     }
     let tmp = path.with_extension("toml.tmp");
-    fs::write(&tmp, text).map_err(|e| format!("Cannot write {}: {e}", tmp.display()))?;
+    // On the disk before the rename, or a power cut could leave an empty config.
+    let written = fs::File::create(&tmp).and_then(|mut f| {
+        f.write_all(text.as_bytes())?;
+        f.sync_all()
+    });
+    written.map_err(|e| format!("Cannot write {}: {e}", tmp.display()))?;
     let (from, to) = (wide(&tmp.to_string_lossy()), wide(&path.to_string_lossy()));
     if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) } == 0 {
         return Err(format!("Cannot replace {}: {}", path.display(), std::io::Error::last_os_error()));
@@ -591,7 +597,12 @@ impl Store {
                     .collect()
             })
             .unwrap_or_default();
-        list.sort_by(|a, b| b.path.file_name().cmp(&a.path.file_name()));
+        // By when they were written: their names are in local time, which goes back at the
+        // end of summer time or on a trip west, and a new backup must never look the oldest.
+        // Two written at the same moment: by name, as before.
+        list.sort_by_cached_key(|b| {
+            std::cmp::Reverse((fs::metadata(&b.path).and_then(|m| m.modified()).ok(), b.path.file_name().map(|n| n.to_os_string())))
+        });
         list
     }
 
@@ -1029,6 +1040,29 @@ mod tests {
         assert!(store.changed_outside());
         assert_eq!(notices.len(), 2, "{notices:?}");
         assert_eq!(fs::read_to_string(&path).unwrap(), "title = \"broken");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_backup_is_kept_after_the_clocks_went_back() {
+        let dir = std::env::temp_dir().join(format!("deskfolds-clock-{}", std::process::id()));
+        let backups = dir.join("backups");
+        fs::create_dir_all(&backups).unwrap();
+        let path = dir.join("config.toml");
+        fs::write(&path, config::DEFAULT_CONFIG).unwrap();
+        let (mut store, _) = Store::open(path.clone(), std::ptr::null_mut());
+        // Backups written an hour ago, with names later than now in local time.
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for i in 0..BACKUPS_KEPT {
+            let old = backups.join(format!("config-29991231-23595{i}.toml"));
+            fs::write(&old, "old").unwrap();
+            fs::File::options().write(true).open(&old).unwrap().set_modified(hour_ago).unwrap();
+        }
+
+        store.backup_now();
+        let list = store.backups();
+        assert_eq!(list.len(), BACKUPS_KEPT);
+        assert_eq!(fs::read_to_string(&list[0].path).unwrap(), fs::read_to_string(&path).unwrap());
         fs::remove_dir_all(&dir).unwrap();
     }
 

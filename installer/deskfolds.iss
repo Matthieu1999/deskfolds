@@ -68,7 +68,10 @@ Name: "{autoprograms}\deskfolds"; Filename: "{app}\deskfolds.exe"; Comment: "Tin
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "deskfolds"; ValueData: """{app}\deskfolds.exe"""; Tasks: startup
 
 [Run]
-Filename: "{app}\deskfolds.exe"; Description: "{cm:LaunchProgram,deskfolds}"; Flags: nowait postinstall skipifsilent
+; Not when Setup was run as administrator: deskfolds would stay elevated, with every program
+; it starts, and Explorer could not drop files on it. It then starts from the Start menu, or
+; at the next sign-in when it starts with Windows.
+Filename: "{app}\deskfolds.exe"; Description: "{cm:LaunchProgram,deskfolds}"; Flags: nowait postinstall skipifsilent; Check: not IsAdmin
 
 [UninstallRun]
 Filename: "{app}\deskfolds.exe"; Parameters: "--quit"; Flags: runhidden waituntilterminated; RunOnceId: "Quit"
