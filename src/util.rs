@@ -196,8 +196,13 @@ pub fn launch(path: &str, args: &str) {
     let target = resolve(path);
     let dir = if is_uri(&target) {
         None
-    } else {
+    } else if Path::new(&target).is_absolute() {
         Path::new(&target).parent().map(|p| wide(&p.to_string_lossy()))
+    } else {
+        // A name resolve did not find, such as "msedge.exe", which Windows finds in
+        // App Paths. Windows would look in the working folder first, so that is
+        // System32, not deskfolds' current folder, which a file dialog can move.
+        Some(wide(&expand_env("%SystemRoot%\\System32")))
     };
     let file = wide(&target);
     let args = (!args.is_empty()).then(|| wide(args));
@@ -277,5 +282,21 @@ mod tests {
     fn bare_names_are_found_in_path() {
         assert!(resolve("notepad.exe").to_lowercase().ends_with("\\notepad.exe"));
         assert!(Path::new(&resolve("notepad.exe")).exists());
+    }
+
+    #[test]
+    #[ignore = "moves the current folder: cargo test bare_names_never -- --ignored"]
+    fn bare_names_never_run_from_the_current_folder() {
+        let dir = std::env::temp_dir().join(format!("deskfolds-cwd-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("deskfolds-probe.cmd"), "@echo ran> \"%~dp0ran.txt\"\r\n").unwrap();
+        let before = std::env::current_dir().unwrap();
+        std::env::set_current_dir(&dir).unwrap();
+        launch("deskfolds-probe.cmd", "");
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        std::env::set_current_dir(before).unwrap();
+        let ran = dir.join("ran.txt").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!ran, "a file of the current folder was run");
     }
 }
