@@ -1,0 +1,19 @@
+#!/bin/sh
+# Git has no post-push hook, but a push updates the remote-tracking branch, which runs this.
+# It marks the commit the pre-push hook tested as passed on GitHub: the "local-ci" status that
+# pull requests show, and that a ruleset on main can require.
+[ "$1" = committed ] || exit 0
+while read -r _ commit ref; do
+  case "$ref" in refs/remotes/origin/*) ;; *) continue ;; esac
+  passed="$(git rev-parse --git-path ci-passed)"
+  grep -qsx "$commit" "$passed" || continue
+  if gh api "repos/{owner}/{repo}/statuses/$commit" --silent -f state=success -f context=local-ci \
+    -f description="Lints, tests, secret scan, cargo audit, release build and installer passed locally"; then
+    grep -vx "$commit" "$passed" > "$passed.tmp"
+    mv "$passed.tmp" "$passed"
+    echo "local-ci: $commit is marked as passed on GitHub" >&2
+  else
+    echo "local-ci: GitHub did not take the status of $commit" >&2
+  fi
+done
+exit 0

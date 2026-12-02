@@ -1,15 +1,17 @@
 # Builds deskfolds.exe and its installer on GitHub's own Windows machines.
-# - On a pull request: tests, builds and checks them, and keeps the installer
-#   for 7 days as an artifact of the run (nothing is published).
-# - On a version tag such as v1.0.0: the same, then publishes a release with
-#   deskfolds-Setup-<version>.exe and its SHA-256, which the update in
-#   deskfolds downloads.
+# - On a version tag such as v1.0.0: tests, builds and checks them, then
+#   publishes a release with deskfolds-Setup-<version>.exe and its SHA-256,
+#   which the update in deskfolds downloads.
+# - On demand (Actions > Run workflow): the same, without publishing; the
+#   installer is kept for 7 days as an artifact of the run.
+# Pull requests are not built here: the pre-push hook (.githooks/pre-push) runs
+# the checks before each push and marks the commit "local-ci" on GitHub.
 name: Build and release
 
 on:
-  pull_request:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 # No job gets any right it does not ask for below.
 permissions: {}
@@ -92,15 +94,26 @@ jobs:
           if ($problems) { throw ("deskfolds.exe: " + ($problems -join '; ') + '.') }
           "deskfolds.exe: $($b.Length) bytes"
 
+      # A fixed Inno Setup, from its author's releases, checked against the
+      # SHA-256 GitHub computed for it, rather than whatever the machine has.
+      # Raise it on purpose, in a pull request.
+      - name: Install Inno Setup
+        shell: pwsh
+        env:
+          INNO_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+          INNO_SHA256: a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c
+        run: |
+          $setup = "$env:RUNNER_TEMP\innosetup.exe"
+          Invoke-WebRequest $env:INNO_URL -OutFile $setup
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:INNO_SHA256) { throw "innosetup.exe has SHA-256 $hash, not $env:INNO_SHA256." }
+          Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', "/DIR=$env:RUNNER_TEMP\InnoSetup" -Wait
+          Get-Item "$env:RUNNER_TEMP\InnoSetup\ISCC.exe" | Out-Null
+
       - name: Build the installer
         shell: pwsh
         run: |
-          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $iscc) {
-            choco install innosetup --no-progress -y
-            $iscc = Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          }
-          & $iscc.FullName installer\deskfolds.iss
+          & "$env:RUNNER_TEMP\InnoSetup\ISCC.exe" installer\deskfolds.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $setup = Get-Item target\installer\deskfolds-Setup-*.exe
           $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
