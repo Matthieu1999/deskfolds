@@ -74,8 +74,13 @@ function Test-ToolExe([byte[]]$b) {
     if ($flags -ne 0x800) { "DependentLoadFlags is $flags, not 0x800" }
 }
 
-# Files the release carries besides the installer and its signature.
-function Get-Assets { @() }
+# Files the release carries besides the installer and its signature: its SHA-256, which deskfolds
+# 1.0.0 checks its update against instead of a signature.
+function Get-Assets {
+    $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$((Resolve-Path $installer).Path).sha256", "$hash  $(Split-Path $installer -Leaf)`n")
+    "$installer.sha256"
+}
 # -------------------------------------------------------------------------------------------------
 
 $tag = "v$version"
