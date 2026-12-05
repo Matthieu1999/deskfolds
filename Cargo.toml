@@ -1,6 +1,6 @@
 [package]
 name = "deskfolds"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2024"
 description = "Tiny foldable shortcut panels for the Windows desktop"
 license = "MIT"
