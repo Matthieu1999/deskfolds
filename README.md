@@ -253,6 +253,13 @@ deskfolds off in Windows Settings > Apps > Startup, delete `deskfolds.lnk` in
 If you installed the build tools only for deskfolds, remove them with
 `winget uninstall` and the same ids as in step 1 of option B.
 
+## Discord
+
+New versions of deskfolds are announced on the
+[OliMatthDev Discord server](https://discord.gg/UGNhaHZfGu). Pick deskfolds in
+**Channels & Roles** to be pinged when one comes out. Bugs and ideas go in
+deskfolds' **feedback** forum there.
+
 ## Use
 
 | Action | How |
