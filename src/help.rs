@@ -18,6 +18,7 @@ use crate::util::wide;
 
 pub const CLASS: &str = "deskfolds.help";
 pub const README_URL: &str = "https://github.com/Matthieu1999/deskfolds#use";
+pub const DISCORD_URL: &str = "https://discord.gg/UGNhaHZfGu";
 
 pub struct Topic {
     /// Its button at the top of the page.
@@ -130,6 +131,7 @@ pub const TOPICS: &[Topic] = &[
             ),
             ("A mistake?", "About & advanced > Previous versions > Restore…"),
             ("A new version?", "About & advanced > Check for updates, then Update. deskfolds never checks on its own."),
+            ("Bugs and ideas?", "About & advanced > Join the Discord server, where new versions are announced too."),
             ("Find deskfolds", "In the Start menu and Windows search, unless you removed it in Windows integration."),
             ("Start with Windows", "Tray menu > Start with Windows, or Settings > Windows integration."),
             ("Quit", "Tray menu > Quit."),
