@@ -172,6 +172,7 @@ const V_OPEN_BACKUPS: i32 = 505;
 const V_RESET: i32 = 506;
 const V_VERSION: i32 = 507;
 const V_UPDATE: i32 = 508;
+const V_DISCORD: i32 = 509;
 
 const L_SNAP: i32 = 600;
 const L_GAP: i32 = 601;
@@ -1209,21 +1210,25 @@ impl Win {
         self.button("Check for updates", 640, 56, 224, V_UPDATE);
         self.help("Native Rust · MIT license · github.com/Matthieu1999/deskfolds", lx, 78, 420);
 
-        self.label("Configuration file", lx, 116, 300);
-        self.path(lx, 138, 420, V_CONFIG);
-        self.help("Reload applies changes you made to the file by hand.", lx, 160, 420);
-        self.button("Open in Notepad", 640, 116, 130, V_NOTEPAD);
-        self.button("Reload", 776, 116, 88, V_RELOAD);
+        self.label("Discord server", lx, 116, 300);
+        self.help("New versions are announced there, and you can post bugs and ideas.", lx, 138, 420);
+        self.button("Join the Discord server", 640, 116, 224, V_DISCORD);
 
-        self.label("Previous versions", lx, 196, 300);
-        self.help("deskfolds keeps the last 5 versions of your settings automatically.", lx, 218, 420);
-        self.list_box((lx, 242, 420, 120), V_BACKUPS);
-        self.button("Restore…", 640, 242, 130, V_RESTORE);
-        self.button("Open folder", 640, 276, 130, V_OPEN_BACKUPS);
+        self.label("Configuration file", lx, 176, 300);
+        self.path(lx, 198, 420, V_CONFIG);
+        self.help("Reload applies changes you made to the file by hand.", lx, 220, 420);
+        self.button("Open in Notepad", 640, 176, 130, V_NOTEPAD);
+        self.button("Reload", 776, 176, 88, V_RELOAD);
 
-        self.label("Reset appearance, behavior and layout", lx, 382, 300);
-        self.help("Folders, shortcuts and the storage folder are kept. A backup is made first.", lx, 404, 420);
-        self.button("Reset…", 640, 382, 130, V_RESET);
+        self.label("Previous versions", lx, 256, 300);
+        self.help("deskfolds keeps the last 5 versions of your settings automatically.", lx, 278, 420);
+        self.list_box((lx, 302, 420, 120), V_BACKUPS);
+        self.button("Restore…", 640, 302, 130, V_RESTORE);
+        self.button("Open folder", 640, 336, 130, V_OPEN_BACKUPS);
+
+        self.label("Reset appearance, behavior and layout", lx, 442, 300);
+        self.help("Folders, shortcuts and the storage folder are kept. A backup is made first.", lx, 464, 420);
+        self.button("Reset…", 640, 442, 130, V_RESET);
     }
 
     /// Checks for a newer version, or installs the one found, on another
@@ -2004,6 +2009,7 @@ impl Win {
             }
             B_STORAGE_DEFAULT => store::change(|s| s.update_settings(|st| st.storage_dir.clear())),
             V_UPDATE => self.update(),
+            V_DISCORD => launch(crate::help::DISCORD_URL, ""),
             V_NOTEPAD => util::open_in_notepad(&config::path()),
             V_RELOAD => crate::reload_config(),
             V_RESTORE => self.restore_backup(),
